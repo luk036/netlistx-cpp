@@ -1,14 +1,35 @@
-add_rules("mode.debug", "mode.release", "mode.coverage")
+set_version("1.1.11")
+
+-- MSVC has no gcov runtime, so only add the coverage mode where it can work.
+if is_plat("windows") then
+	add_rules("mode.debug", "mode.release")
+else
+	add_rules("mode.debug", "mode.release", "mode.coverage")
+end
+
 add_requires("fmt", "doctest", "spdlog", "nlohmann_json", "nanobench")
 -- cppcoro unavailable via network; using hand-rolled Generator<T> instead
 
 set_languages("c++20")
 add_includedirs("include", "../py2cpp/include", "../xnetwork-cpp/include")
 
-if is_plat("linux") then
-	set_rundir("./build/linux/")
-elseif is_plat("windows") then
-	set_rundir("./build/windows/")
+-- ---------------------------------------------------------------------------
+-- Options (mirror the CMake configuration)
+-- ---------------------------------------------------------------------------
+option("tests")
+	set_default(true)
+	set_showmenu(true)
+	set_description("Build the doctest suite")
+
+option("benchmarks")
+	set_default(false)
+	set_showmenu(true)
+	set_description("Build the nanobench micro-benchmarks")
+
+-- Coverage is gcov-based (GCC/Clang). MSVC has no gcov runtime, so warn instead
+-- of silently pretending the build is instrumented.
+if is_mode("coverage") and is_plat("windows") then
+	print("warning: coverage mode requires GCC/Clang (gcov); MSVC builds will not be instrumented")
 end
 
 -- CUDA detection (optional)
@@ -38,12 +59,14 @@ elseif is_plat("windows") then
 	add_cxflags("/EHsc /utf-8 /W4 /WX /wd4702", {force = true})
 end
 
-if is_mode("coverage") then
-	add_cxflags("-ftest-coverage", "-fprofile-arcs", {force = true})
-end
-
+-- ---------------------------------------------------------------------------
+-- Library target
+-- ---------------------------------------------------------------------------
 target("NetlistX")
 	set_kind("static")
+	add_headerfiles("include/(netlistx/**.hpp)", "include/(*.hpp)")
+	add_includedirs("include", {public = true})
+	add_rules("utils.install.cmake_importfiles")
 	add_files("source/*.cpp")
 	add_packages("fmt", "spdlog", "nlohmann_json")
 	if has_cuda then
@@ -58,21 +81,51 @@ target("NetlistX")
 		print("[xmake] NetlistX: CPU-only build")
 	end
 
-target("test_netlistx")
-	add_deps("NetlistX")
-	add_files("test/source/*.cpp")
-	add_packages("fmt", "doctest", "spdlog", "nlohmann_json")
-	add_tests("default")
+-- ---------------------------------------------------------------------------
+-- Tests
+-- ---------------------------------------------------------------------------
+-- Test/benchmark fixtures are addressed as ../../testcases, i.e. relative to a
+-- run directory two levels below the project root.
+function set_fixture_rundir()
+	on_load(function (target)
+		local dir
+		if is_plat("linux") then
+			dir = path.join(os.projectdir(), "build", "linux")
+		elseif is_plat("windows") then
+			dir = path.join(os.projectdir(), "build", "windows")
+		end
+		if dir then
+			os.mkdir(dir)
+			target:set("rundir", dir)
+		end
+	end)
+end
 
-target("bench_yosys")
-	add_deps("NetlistX")
-	add_files("bench/source/bench_yosys.cpp")
-	add_packages("fmt", "spdlog", "nlohmann_json", "nanobench")
+if has_config("tests") then
+	target("test_netlistx")
+		add_deps("NetlistX")
+		add_files("test/source/*.cpp")
+		add_packages("fmt", "doctest", "spdlog", "nlohmann_json")
+		add_tests("default")
+		set_fixture_rundir()
+end
 
-target("bench_cross")
-	add_deps("NetlistX")
-	add_files("bench/source/bench_cross.cpp", "../xnetwork-cpp/source/*.cpp")
-	add_packages("fmt", "spdlog", "nlohmann_json", "nanobench")
+-- ---------------------------------------------------------------------------
+-- Benchmarks: one target per bench/source/*.cpp, matching the CMake glob
+-- ---------------------------------------------------------------------------
+if has_config("benchmarks") then
+	target("bench_yosys")
+		add_deps("NetlistX")
+		add_files("bench/source/bench_yosys.cpp")
+		add_packages("fmt", "spdlog", "nlohmann_json", "nanobench")
+		set_fixture_rundir()
+
+	target("bench_cross")
+		add_deps("NetlistX")
+		add_files("bench/source/bench_cross.cpp", "../xnetwork-cpp/source/*.cpp")
+		add_packages("fmt", "spdlog", "nlohmann_json", "nanobench")
+		set_fixture_rundir()
+end
 
 -- rapidcheck is optionally provided by a CMake build (build/ or build_test/)
 local rapidcheck_dir = nil

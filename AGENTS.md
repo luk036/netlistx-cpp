@@ -18,6 +18,19 @@ cmake -B build
 cmake --build build
 ```
 
+### xmake (Alternative)
+
+`xmake.lua` expects the sibling checkouts `../py2cpp` and `../xnetwork-cpp`.
+
+```bash
+xmake f -m release -y                  # configure
+xmake -y                              # build library + tests
+xmake test -v                         # run the doctest suite
+xmake f -m release -y --benchmarks=y  # build every bench/source/*.cpp
+xmake f -m release -y --tests=n       # skip the test suite
+xmake install -o staging              # install headers, library, CMake package files
+```
+
 ### Running Tests
 
 ```bash

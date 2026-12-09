@@ -101,6 +101,8 @@ function set_fixture_rundir()
 			dir = path.join(os.projectdir(), "build", "linux")
 		elseif is_plat("windows") then
 			dir = path.join(os.projectdir(), "build", "windows")
+		elseif is_plat("macosx") then
+			dir = path.join(os.projectdir(), "build", "macosx")
 		end
 		if dir then
 			os.mkdir(dir)
